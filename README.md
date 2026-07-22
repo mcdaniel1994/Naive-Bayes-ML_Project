@@ -1,112 +1,138 @@
-# Data Science Project Boilerplate
+# Naive Bayes Google Play Sentiment Classifier
 
-This boilerplate is designed to kickstart data science projects by providing a basic setup for database connections, data processing, and machine learning model development. It includes a structured folder organization for your datasets and a set of pre-defined Python packages necessary for most data science tasks.
+This project learns to classify a written Google Play review as **negative (`0`)** or **positive (`1`)**. It turns text into word-count features, compares three Naive Bayes assumptions, tunes the best one, and tests whether Random Forest or Logistic Regression can beat it.
 
-## Structure
+The educational walkthrough is in [`src/explore.ipynb`](src/explore.ipynb). The same experiment can be repeated from the command line with [`src/app.py`](src/app.py).
 
-The project is organized as follows:
+## What this project teaches
 
-- **`src/app.py`** → Main Python script where your project will run.
-- **`src/explore.ipynb`** → Notebook for exploration and testing. Once exploration is complete, migrate the clean code to `app.py`.
-- **`src/utils.py`** → Auxiliary functions, such as database connection.
-- **`requirements.txt`** → List of required Python packages.
-- **`models/`** → Will contain your SQLAlchemy model classes.
-- **`data/`** → Stores datasets at different stages:
-  - **`data/raw/`** → Raw data.
-  - **`data/interim/`** → Temporarily transformed data.
-  - **`data/processed/`** → Data ready for analysis.
+- Supervised binary classification
+- Natural language processing and Bag of Words
+- Sparse word-count matrices
+- Conditional probability and the Naive Bayes independence assumption
+- Multinomial, Bernoulli, and Gaussian feature assumptions
+- Laplace smoothing through the `alpha` parameter
+- Stratified train/test splitting and five-fold cross-validation
+- Data leakage prevention with scikit-learn pipelines
+- Accuracy, precision, recall, macro F1, and confusion matrices
+- Hyperparameter tuning and honest model comparison
+- Saving preprocessing and a classifier as one reusable artifact
 
+## Observed result
 
-## ⚡ Initial Setup in Codespaces (Recommended)
+The downloaded dataset contains 891 raw rows. Light normalization reveals one duplicate, leaving 890 clean reviews: 584 negative and 306 positive.
 
-No manual setup is required, as **Codespaces is automatically configured** with the predefined files created by the academy for you. Just follow these steps:
+| Experiment | Cross-validated macro F1 |
+|---|---:|
+| MultinomialNB baseline | 0.770 |
+| GaussianNB baseline | 0.689 |
+| BernoulliNB baseline | 0.651 |
+| **Tuned MultinomialNB** | **0.790** |
+| Logistic Regression | 0.757 |
+| Random Forest | 0.751 |
 
-1. **Wait for the environment to configure automatically**.
-   - All necessary packages and the database will install themselves.
-   - The automatically created `username` and `db_name` are in the **`.env`** file at the root of the project.
-2. **Once Codespaces is ready, you can start working immediately**.
+The selected tuned MultinomialNB scored **0.817 macro F1** and **0.837 accuracy** on the untouched test set. Its confusion matrix was `[[104, 13], [16, 45]]`.
 
+Scores can shift slightly across library versions, but fixed random seeds make the split and model behavior reproducible.
 
-## 💻 Local Setup (Only if you can't use Codespaces)
+## Why MultinomialNB makes sense
 
-**Prerequisites**
+`CountVectorizer` represents each review using nonnegative word counts. MultinomialNB is designed for this kind of frequency data. BernoulliNB reduces words to present/absent indicators, while GaussianNB assumes continuous bell-shaped features and therefore does not naturally match word counts.
 
-Make sure you have Python 3.11+ installed on your machine. You will also need pip to install the Python packages.
+The project still tests all three. Theory suggests a starting point; measured validation performance confirms or challenges it.
 
-**Installation**
+## Fair evaluation design
 
-Clone the project repository to your local machine.
+1. Clean the reviews before splitting so duplicates cannot cross the boundary.
+2. Reserve 20% as a stratified test set.
+3. Fit every vectorizer only inside training folds.
+4. Compare and tune candidates using five-fold cross-validation on training data.
+5. Select the winner using macro F1.
+6. Evaluate the selected winner once on the untouched test set.
 
-Navigate to the project directory and install the required Python packages:
+Macro F1 averages performance across both sentiment classes equally. That matters because negative reviews are more common in this dataset.
+
+See the [application flow](APPLICATION_FLOW.md) and [data flow](data/DATA_FLOW.md) for visual explanations.
+
+## Repository structure
+
+```text
+.
+├── APPLICATION_FLOW.md
+├── data/
+│   ├── DATA_FLOW.md
+│   ├── raw/playstore_reviews.csv
+│   ├── interim/
+│   └── processed/
+│       ├── model_comparison.csv
+│       └── playstore_reviews_clean.csv
+├── models/sentiment_classifier.joblib
+├── src/
+│   ├── app.py
+│   ├── explore.ipynb
+│   └── utils.py
+└── requirements.txt
+```
+
+Each project-content folder has its own README explaining its role.
+
+## Setup
+
+Python 3.11 or newer is recommended.
 
 ```bash
+python3 -m venv .venv
+source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-**Create a database (if necessary)**
+In Codespaces, the template normally installs `requirements.txt` automatically.
 
-Create a new database within the Postgres engine by customizing and executing the following command:
+## Learn through the notebook
+
+Open `src/explore.ipynb`, select the project Python environment, and run the cells from top to bottom. The Markdown before each experiment explains what is happening and why.
+
+The notebook intentionally fits a demonstration vectorizer with:
+
+```python
+X_train_counts = vectorizer.fit_transform(X_train)
+X_test_counts = vectorizer.transform(X_test)
+```
+
+Notice that the test set calls only `transform`. Fitting on test text would leak information.
+
+## Run the reproducible application
+
+From the repository root:
 
 ```bash
-$ psql -U postgres -c "DO \$\$ BEGIN 
-    CREATE USER my_user WITH PASSWORD 'my_password'; 
-    CREATE DATABASE my_database OWNER my_user; 
-END \$\$;"
-```
-Connect to the Postgres engine to use your database, manipulate tables, and data:
-
-```bash
-$ psql -U my_user -d my_database
+python3 src/app.py
 ```
 
-Once inside PSQL, you can create tables, run queries, insert, update, or delete data, and much more!
+The script validates the local CSV, repeats model comparison and tuning, evaluates the winner, saves artifacts, reloads the model, and makes two demonstration predictions.
 
-**Environment Variables**
+## Reuse the saved model
 
-Create a .env file in the root directory of the project to store your environment variables, such as your database connection string:
+Run this example from the repository root so Python can locate the project helpers:
 
-```makefile
-DATABASE_URL="postgresql://<USER>:<PASSWORD>@<HOST>:<PORT>/<DB_NAME>"
+```python
+import sys
+from pathlib import Path
 
-#example
-DATABASE_URL="postgresql://my_user:my_password@localhost:5432/my_database"
+import joblib
+
+sys.path.insert(0, str(Path("src").resolve()))
+model = joblib.load("models/sentiment_classifier.joblib")
+prediction = model.predict(["The latest update works perfectly!"])[0]
+print("positive" if prediction == 1 else "negative")
 ```
 
-## Running the Application
+The joblib file stores the complete pipeline. Raw text passes through the same fitted vocabulary used during training before reaching the classifier.
 
-To run the application, execute the app.py script from the root directory of the project:
+## Important limitations
 
-```bash
-python src/app.py
-```
+Bag of Words mostly ignores context and word order. Sarcasm, negation, mixed opinions, slang, and unfamiliar terms can be difficult. This is a learning classifier, not a production moderation system. A future experiment could compare TF-IDF, character n-grams, Linear SVM, or transformer embeddings.
 
-## Adding Models
+## Dataset
 
-To add SQLAlchemy model classes, create new Python script files within the models/ directory. These classes should be defined according to your database schema.
-
-Example model definition (`models/example_model.py`):
-
-```py
-from sqlalchemy.orm import declarative_base
-from sqlalchemy import String
-from sqlalchemy.orm import Mapped, mapped_column
-
-Base = declarative_base()
-
-class ExampleModel(Base):
-    __tablename__ = 'example_table'
-    id: Mapped[int] = mapped_column(primary_key=True)
-    username: Mapped[str] = mapped_column(unique=True)
-```
-
-## Working with Data
-
-You can place your raw datasets in the data/raw directory, intermediate datasets in data/interim, and processed datasets ready for analysis in data/processed.
-
-To process data, you can modify the app.py script to include your data processing steps, using pandas for data manipulation and analysis.
-
-## Contributors
-
-This template was built as part of the [Data Science and Machine Learning Bootcamp](https://4geeksacademy.com/us/coding-bootcamps/datascience-machine-learning) by 4Geeks Academy by [Alejandro Sanchez](https://twitter.com/alesanchezr) and many other contributors. Learn more about [4Geeks Academy BootCamp programs](https://4geeksacademy.com/us/programs) here.
-
-Other templates and resources like this can be found on the school's GitHub page.
+The source data is the 4Geeks Academy [`playstore_reviews.csv`](https://raw.githubusercontent.com/4GeeksAcademy/naive-bayes-project-tutorial/main/playstore_reviews.csv). The application reads the checked-in local copy so training remains reproducible without a network request.
